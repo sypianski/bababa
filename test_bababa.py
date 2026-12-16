@@ -54,6 +54,75 @@ class CodecTests(unittest.TestCase):
             Codec(consonants="bb")
 
 
+class CheckTests(unittest.TestCase):
+    SAMPLE = range(0, 512_000, 1013)  # ~500 codes spread over the pool
+
+    def test_check_is_off_by_default_and_core_code_is_unchanged(self):
+        self.assertEqual(bababa.encode(0), "bababa")
+        full = bababa.encode(0, check=True)
+        self.assertRegex(full, r"^bababa-[a-z]{2}$")
+        self.assertEqual(full.split("-")[0], "bababa")
+        self.assertFalse(bababa.is_valid(full))  # the strict shape check is for the bare code
+
+    def test_parse_with_and_without_prefix_and_check(self):
+        code = bababa.encode(2468)
+        full = bababa.encode(2468, check=True)
+        self.assertEqual(bababa.parse(code), ("", 2468, False))
+        self.assertEqual(bababa.parse("ka-" + code), ("ka", 2468, False))
+        self.assertEqual(bababa.parse(full), ("", 2468, True))
+        self.assertEqual(bababa.parse("ka-" + full), ("ka", 2468, True))
+        self.assertEqual(bababa.parse("a-b-" + full), ("a-b", 2468, True))
+
+    def test_every_single_wrong_letter_is_caught(self):
+        for i in self.SAMPLE:
+            code = bababa.encode(i)
+            check = bababa.checksum(code)
+            for pos in range(6):
+                letters = bababa.CONSONANTS if pos % 2 == 0 else bababa.VOWELS
+                for other in letters:
+                    if other == code[pos]:
+                        continue
+                    bad = code[:pos] + other + code[pos + 1:]
+                    with self.assertRaises(bababa.ChecksumError):
+                        bababa.parse(f"{bad}-{check}")
+
+    def test_every_swap_of_two_letters_is_caught(self):
+        for i in self.SAMPLE:
+            code = bababa.encode(i)
+            check = bababa.checksum(code)
+            for a in range(6):
+                for b in range(a + 2, 6, 2):  # same class, so the shape stays valid
+                    if code[a] == code[b]:
+                        continue
+                    chars = list(code)
+                    chars[a], chars[b] = chars[b], chars[a]
+                    with self.assertRaises(bababa.ChecksumError):
+                        bababa.parse("".join(chars) + "-" + check)
+
+    def test_a_wrong_check_syllable_is_caught(self):
+        code = bababa.encode(77)
+        good = bababa.checksum(code)
+        wrong = "ba" if good != "ba" else "be"
+        with self.assertRaises(bababa.ChecksumError):
+            bababa.parse(f"{code}-{wrong}")
+        self.assertTrue(issubclass(bababa.ChecksumError, ValueError))
+
+    def test_parse_rejects_garbage(self):
+        for bad in ("", "-", "ka-", "ka-bababj", "bababa-r", "bababa-ro-ro", None, 5):
+            with self.assertRaises(ValueError):
+                bababa.parse(bad)
+
+    def test_checksum_covers_all_80_syllable_values_range(self):
+        values = {bababa.checksum(bababa.encode(i)) for i in range(0, 512_000, 7)}
+        self.assertGreater(len(values), 70)  # spread over the 79 usable values
+
+    def test_alphabet_too_small_for_a_check(self):
+        tiny = Codec(consonants="bd", vowels="ao", syllables=2, prime=3)
+        self.assertEqual(tiny.pool, 16)
+        with self.assertRaises(ValueError):
+            tiny.encode(1, check=True)
+
+
 class AllocatorTests(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
@@ -103,6 +172,13 @@ class AllocatorTests(unittest.TestCase):
         code = self.alloc.next("ka")
         self.conn.rollback()  # caller rolls back: the counter goes back too
         self.assertEqual(self.alloc.next("ka"), code)
+
+    def test_labels_with_check_syllable(self):
+        checked = Allocator(self.conn, table="with_check", check=True)
+        label = checked.next("ka")
+        self.assertEqual(label, "ka-" + bababa.encode(0, check=True))
+        self.assertEqual(bababa.parse(label), ("ka", 0, True))
+        self.assertEqual(self.alloc.next("ka"), "ka-" + bababa.encode(0))  # default: no check
 
     def test_unsafe_table_name(self):
         with self.assertRaises(ValueError):

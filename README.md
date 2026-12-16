@@ -36,7 +36,7 @@ ids.next("ki")          # 'ki-bababa'   (each prefix has its own counter)
 ids.next_many("po", 3)  # ['po-bababa', 'po-guroho', 'po-mukepe']
 ```
 
-Command line: `python3 bababa.py encode 0 1 2` and `python3 bababa.py decode ka-guroho`.
+Command line: `python3 bababa.py encode 0 1 2 [--check]` and `python3 bababa.py decode ka-guroho`.
 
 ## Why
 
@@ -74,6 +74,53 @@ Different shapes are one line: `bababa.Codec(syllables=2, prime=7)` gives a
 6 400-code pool of CVCV codes. The prime only has to share no factor with
 the pool size.
 
+## Check syllable (optional)
+
+Without a check, every `CVCVCV` string is a valid code, so a typo silently
+points at another record. Ask for a check syllable and a typo is caught:
+
+```python
+>>> bababa.encode(1, check=True)
+'guroho-fi'
+>>> bababa.parse('ka-guroho-fi')      # (prefix, index, has_check)
+('ka', 1, True)
+>>> bababa.parse('ka-guruho-fi')      # one letter mistyped
+bababa.ChecksumError: 'ka-guruho-fi': the check syllable should be 'ge'; a letter was probably mistyped
+```
+
+`Allocator(conn, check=True)` hands out labels in this form (`ka-guroho-fi`).
+
+- The check is two letters after a hyphen. The core code does not change, so
+  existing codes stay valid and the check is **off by default**.
+- It always catches **one wrong letter** and **any two letters swapped**.
+  Two wrong letters at once slip through in about 2.4% of cases, and a
+  garbled string in about 1 of 79. It is a typo catcher, not integrity.
+- It is a weighted sum modulo 79 (the largest prime that fits one
+  syllable), and the weights are the letter positions 1 to 6.
+- `parse` accepts `[prefix-]code[-check]` and verifies the check when it is
+  there. `decode` stays strict: the bare six-letter code only.
+
+## Limitations
+
+- **The prefix is part of the ID.** `ka-bababa` and `ki-bababa` are
+  different records; the bare code repeats across prefixes.
+- **One central counter.** Codes come from a counter in one SQLite
+  database, so you cannot mint them offline on several machines at once, as
+  you can with UUIDs.
+- **The constants are the format.** Changing the alphabet, the length or
+  the prime changes every code. Treat the defaults as a specification.
+- **`decode` reveals the order.** The index is the creation order, so a
+  code tells how many records came before it.
+- **Accidental words.** Codes are not filtered, so some will spell a word,
+  or something rude, in some language.
+- **Pronunciation depends on the language.** `y` is a consonant here, and
+  `h`, `g`, `z` are read differently around the world. The alphabet suits
+  Indo-European languages best. On a bad phone line `b d p t v` and `m n`
+  still get confused; the check syllable helps with that, it does not
+  remove it.
+- **Tested only on Python 3.12.** The code uses nothing newer than 3.8, but
+  that is a claim from reading, not from running.
+
 ## Prior art
 
 I looked for the same idea and found relatives, but no standard for
@@ -106,7 +153,8 @@ other formats. The claim is plausible and untested here.
 
 ## Install
 
-One file, standard library only, Python 3.8 or newer. Copy `bababa.py` into
+One file, standard library only. Written for Python 3.8 or newer, tested on
+3.12 (see Limitations). Copy `bababa.py` into
 your project, or `pip install git+https://github.com/sypianski/bababa`.
 
 Run the tests: `python3 -m unittest`.
