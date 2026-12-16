@@ -6,6 +6,14 @@ An ID is an optional prefix and six letters, consonant-vowel three times
 (**CVCVCV**). You can read it aloud, dictate it over the phone, and type it
 back without looking at a screen. There are 512 000 codes per prefix.
 
+The idea is not new. Similar systems include
+[proquints](https://arxiv.org/html/0901.4016),
+[Urbit `@p` names](https://github.com/urbit/urbit-ob),
+[Bubble Babble](https://www.mit.edu/~kenta/one/bubblebabble/spec/jrtrjwzi/draft-huima-01.txt),
+[Koremutake](https://metacpan.org/pod/String::Koremutake) and the
+[PGP word list](https://en.wikipedia.org/wiki/PGP_word_list); see
+[Prior art](#prior-art) for how bababa differs.
+
 ```python
 >>> import bababa
 >>> [bababa.encode(i) for i in range(4)]
